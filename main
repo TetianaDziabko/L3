@@ -1,0 +1,129 @@
+import numpy as np
+import matplotlib.pyplot as plt
+import time
+import math
+import pandas as pd
+
+n = 7
+f = np.array([
+    0.3745, 0.9507, 0.7320, 0.5987, 0.1560, 0.1560,
+    0.0581, 0.8662, 0.6011, 0.7081, 0.0206, 0.9699,
+    0.8324, 0.2123, 0.1818, 0.1834, 0.3042
+])
+N0 = len(f)
+print(f"Вхідний сигнал: N0 = {N0} відліків")
+
+N2 = 96 + n
+binary_N2 = list(bin(N2)[2:].zfill(8))
+binary_N2[0] = '1'  # вставка біта
+samples = np.array([int(b) for b in ''.join(binary_N2)[:8]])
+
+# Наступна степінь двійки для FFT
+def next_pow2(x):
+    return 1 << (x - 1).bit_length()
+
+N_fft = next_pow2(N0)
+f_pad = np.pad(f, (0, N_fft - N0))
+print(f"Паддінг: N_fft = {N_fft}")
+
+# DFT з підрахунком операцій
+def dft_with_counts(x):
+    N = len(x)
+    X = np.zeros(N, dtype=complex)
+    mult_count = 0
+    add_count = 0
+    start = time.perf_counter()
+    for k in range(N):
+        s = 0+0j
+        for n in range(N):
+            s += x[n] * np.exp(-2j * np.pi * k * n / N)
+            mult_count += 1
+            add_count += 1
+        X[k] = s / N
+    elapsed = time.perf_counter() - start
+    return X, mult_count, add_count, elapsed
+
+# FFT radix-2 з підрахунком операцій
+def fft_radix2_with_counts(x):
+    N0 = len(x)
+    N = next_pow2(N0)
+    X = np.array(list(x) + [0]*(N - N0), dtype=complex)
+    mult_count = 0
+    add_count = 0
+    start = time.perf_counter()
+
+    # Бітове переставлення
+    j = 0
+    for i in range(1, N):
+        bit = N >> 1
+        while j & bit:
+            j ^= bit
+            bit >>= 1
+        j ^= bit
+        if i < j:
+            X[i], X[j] = X[j], X[i]
+
+    # Основні етапи
+    half = 1
+    while half < N:
+        step = half * 2
+        for k in range(0, N, step):
+            for m in range(half):
+                angle = -2j * np.pi * m / step
+                w = np.exp(angle)
+                u = X[k + m]
+                t = w * X[k + m + half]
+                mult_count += 1
+                X[k + m] = u + t
+                X[k + m + half] = u - t
+                add_count += 2
+        half = step
+    elapsed = time.perf_counter() - start
+    X = X / N0  # нормалізація
+    return X, N, mult_count, add_count, elapsed
+
+results = []
+
+for label, x in [('f (N=17)', f), ('samples (N=8)', samples)]:
+    X_dft, dft_mult, dft_add, dft_time = dft_with_counts(x)
+    X_fft, N_fft, fft_mult, fft_add, fft_time = fft_radix2_with_counts(x)
+
+    diff = np.max(np.abs(X_dft[:len(x)] - X_fft[:len(x)]))
+
+    results.append({
+        'Сигнал': label,
+        'N (вхід)': len(x),
+        'DFT: множ.': dft_mult,
+        'DFT: дод.': dft_add,
+        'DFT: час (с)': round(dft_time, 6),
+        'FFT (паддінг до)': N_fft,
+        'FFT: множ.': fft_mult,
+        'FFT: дод.': fft_add,
+        'FFT: час (с)': round(fft_time, 6),
+        'Макс. різниця |DFT-FFT|': round(diff, 6)
+    })
+
+df = pd.DataFrame(results)
+print(df.to_string(index=False))
+
+X_dft, _, _, _ = dft_with_counts(samples)
+X_fft, _, _, _, _ = fft_radix2_with_counts(samples)
+
+#  Побудова спектрів
+k = np.arange(len(samples))
+
+plt.figure(figsize=(9, 4))
+plt.stem(k, np.abs(X_dft), basefmt=" ")
+plt.title("Амплітудний спектр |DFT| для samples (N=8)")
+plt.xlabel("k")
+plt.ylabel("|X(k)|")
+plt.grid(True)
+plt.show()
+
+plt.figure(figsize=(9, 4))
+plt.stem(k, np.abs(X_fft[:len(samples)]), basefmt=" ")
+plt.title("Амплітудний спектр |FFT| для samples (N=8)")
+plt.xlabel("k")
+plt.ylabel("|X(k)|")
+plt.grid(True)
+plt.show()
