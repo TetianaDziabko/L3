@@ -13,6 +13,10 @@ f = np.array([
 N0 = len(f)
 print(f"Вхідний сигнал: N0 = {N0} відліків")
 
+# Додатковий сигнал (N = 16)
+np.random.seed(1)
+samples16 = np.random.rand(16)
+
 N2 = 96 + n
 binary_N2 = list(bin(N2)[2:].zfill(8))
 binary_N2[0] = '1'  # вставка біта
@@ -84,7 +88,11 @@ def fft_radix2_with_counts(x):
 
 results = []
 
-for label, x in [('f (N=17)', f), ('samples (N=8)', samples)]:
+for label, x in [
+    ('f (N=17)', f),
+    ('samples (N=8)', samples),
+    ('samples (N=16)', samples16)
+]:
     X_dft, dft_mult, dft_add, dft_time = dft_with_counts(x)
     X_fft, N_fft, fft_mult, fft_add, fft_time = fft_radix2_with_counts(x)
 
